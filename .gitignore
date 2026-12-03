@@ -20,3 +20,4 @@ dist/
 .idea/
 .DS_Store
 evals/results/
+frontend/dist/
