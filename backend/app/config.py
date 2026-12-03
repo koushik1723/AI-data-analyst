@@ -11,5 +11,9 @@ ADMIN_DATABASE_URL = os.environ["ADMIN_DATABASE_URL"]
 READONLY_DATABASE_URL = os.environ.get("READONLY_DATABASE_URL", "")
 ANALYST_RO_PASSWORD = os.environ.get("ANALYST_RO_PASSWORD", "")
 
+JWT_SECRET = os.environ.get("JWT_SECRET", "")
+JWT_EXPIRE_MINUTES = int(os.environ.get("JWT_EXPIRE_MINUTES", "60"))
+RATE_LIMIT_PER_MINUTE = int(os.environ.get("RATE_LIMIT_PER_MINUTE", "10"))
+
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
 LLM_MODEL = os.environ.get("LLM_MODEL", "groq/openai/gpt-oss-120b")
