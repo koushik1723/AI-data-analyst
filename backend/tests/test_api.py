@@ -22,8 +22,10 @@ INSIGHT = json.dumps({"answer": "There are 5 regions.",
 class FakeLLM:
     def __init__(self, *replies):
         self.replies = list(replies)
+        self.calls = []
 
     def __call__(self, system, messages):
+        self.calls.append([dict(m) for m in messages])
         return self.replies.pop(0)
 
 
@@ -149,3 +151,33 @@ def test_rate_limit_returns_429(client, auth):
     r = client.post("/v1/chat", json={"question": "How many regions?"}, headers=auth)
     assert r.status_code == 429
     assert int(r.headers["Retry-After"]) >= 1
+
+
+# ---- conversation memory --------------------------------------------------------
+
+def test_thread_memory_is_per_user(client, auth):
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    llm = FakeLLM(*[PLAN, SQL, INSIGHT] * 3)
+    graph = build_graph(llm=llm, checkpointer=InMemorySaver())
+    app.dependency_overrides[get_graph] = lambda: graph
+
+    r1 = client.post("/v1/chat", json={"question": "How many regions?"}, headers=auth)
+    thread_id = r1.json()["thread_id"]
+    assert thread_id
+
+    r2 = client.post("/v1/chat", json={"question": "and products?", "thread_id": thread_id},
+                     headers=auth)
+    assert r2.json()["thread_id"] == thread_id
+    assert "Earlier in this conversation" in llm.calls[3][0]["content"]  # turn 2 planner
+
+    other = create_access_token(User(username="someone_else", role="analyst"))
+    client.post("/v1/chat", json={"question": "and products?", "thread_id": thread_id},
+                headers={"Authorization": f"Bearer {other}"})
+    assert "Earlier in this conversation" not in llm.calls[6][0]["content"]
+
+
+def test_thread_id_must_be_safe(client, auth):
+    r = client.post("/v1/chat", json={"question": "How many regions?", "thread_id": "../x y"},
+                    headers=auth)
+    assert r.status_code == 422

@@ -11,16 +11,19 @@
               END
 
 Each node reads the shared AnalystState and returns only the keys it changes.
-Dependencies (llm, run, schema) are injected so tests can use a fake LLM.
+Dependencies (llm, run, schema, checkpointer) are injected so tests can use fakes.
+
+Memory: with a checkpointer, state is saved per thread_id. `history` accumulates finished
+turns (via its reducer); every other key is per-turn and reset by new_turn().
 """
 from datetime import date
-from typing import Callable, TypedDict
+from typing import Annotated, Callable, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.agents.insight import explain
-from app.agents.planner import plan_as_text, plan_question
+from app.agents.planner import history_as_text, plan_as_text, plan_question
 from app.agents.sql_writer import (
     SQL_WRITER_PROMPT, extract_sql, feedback_message, first_message, run_sql,
 )
@@ -29,9 +32,18 @@ from app.schema import schema_context
 from app.sql_validator import validate_sql
 
 MAX_RETRIES = 2  # CLAUDE.md: validator allows at most 2 retries
+MAX_HISTORY_TURNS = 10
+
+
+def keep_recent_turns(existing: list[dict] | None, new: list[dict] | None) -> list[dict]:
+    """Reducer for `history`: append new turns, keep only the most recent ones."""
+    return ((existing or []) + (new or []))[-MAX_HISTORY_TURNS:]
 
 
 class AnalystState(TypedDict, total=False):
+    # conversation memory (survives across turns in a thread)
+    history: Annotated[list[dict], keep_recent_turns]
+    # per-turn fields (reset by new_turn)
     question: str
     today: str
     plan: dict
@@ -42,22 +54,45 @@ class AnalystState(TypedDict, total=False):
     rows: list[list]
     error: str | None
     answer: str
-    chart: dict
+    chart: dict | None
     status: str  # "ok" | "unanswerable" | "failed"
+
+
+def new_turn(question: str, today: date | None = None) -> dict:
+    """Input for one question. Resets every per-turn key so nothing leaks from the
+    previous turn of the same thread; `history` is left alone (it accumulates)."""
+    return {
+        "question": question.strip(),
+        "today": (today or date.today()).isoformat(),
+        "plan": {}, "sql_messages": [], "attempts": 0, "sql": None,
+        "columns": [], "rows": [], "error": None, "answer": "", "chart": None, "status": "",
+    }
+
+
+def _turn_record(state: AnalystState, answer: str, sql: str | None) -> list[dict]:
+    return [{"question": _standalone(state), "sql": sql, "answer": answer}]
+
+
+def _standalone(state: AnalystState) -> str:
+    return (state.get("plan") or {}).get("standalone_question") or state["question"]
 
 
 def build_graph(
     llm: Callable[[str, list[dict]], str] = complete,
     run: Callable[[str], tuple[list[str], list[list]]] = run_sql,
     schema: Callable[[], str] = schema_context,
+    checkpointer=None,
 ):
     # ---- nodes -------------------------------------------------------------
     def planner(state: AnalystState) -> dict:
-        return {"plan": plan_question(llm, schema(), state["question"], state["today"])}
+        plan = plan_question(llm, schema(), state["question"], state["today"],
+                             state.get("history"))
+        return {"plan": plan}
 
     def sql_writer(state: AnalystState) -> dict:
         messages = list(state.get("sql_messages") or [
-            first_message(state["question"], state["today"], plan_as_text(state["plan"]))
+            first_message(_standalone(state), state["today"], plan_as_text(state["plan"]),
+                          history_as_text(state.get("history")))
         ])
         reply = llm(SQL_WRITER_PROMPT.format(schema=schema()), messages)
         messages.append({"role": "assistant", "content": reply})
@@ -84,19 +119,20 @@ def build_graph(
         }
 
     def insight(state: AnalystState) -> dict:
-        result = explain(llm, state["question"], state["sql"], state["columns"], state["rows"])
-        return {"answer": result["answer"], "chart": result["chart"], "status": "ok"}
+        result = explain(llm, _standalone(state), state["sql"], state["columns"], state["rows"])
+        return {"answer": result["answer"], "chart": result["chart"], "status": "ok",
+                "history": _turn_record(state, result["answer"], state["sql"])}
 
     def unanswerable(state: AnalystState) -> dict:
         reason = state["plan"].get("reason") or "This question can't be answered from the data."
-        return {"answer": reason, "status": "unanswerable", "sql": None}
+        return {"answer": reason, "status": "unanswerable", "sql": None,
+                "history": _turn_record(state, reason, None)}
 
     def failed(state: AnalystState) -> dict:
-        return {
-            "answer": "Sorry, I couldn't build a working query for that question. "
-                      "Try rephrasing it or making it more specific.",
-            "status": "failed",
-        }
+        answer = ("Sorry, I couldn't build a working query for that question. "
+                  "Try rephrasing it or making it more specific.")
+        return {"answer": answer, "status": "failed",
+                "history": _turn_record(state, answer, None)}
 
     # ---- routing -----------------------------------------------------------
     def after_planner(state: AnalystState) -> str:
@@ -120,15 +156,11 @@ def build_graph(
     g.add_edge("insight", END)
     g.add_edge("unanswerable", END)
     g.add_edge("failed", END)
-    return g.compile()
+    return g.compile(checkpointer=checkpointer)
 
 
-def run_pipeline(question: str, today: date | None = None, graph=None) -> AnalystState:
+def run_pipeline(question: str, today: date | None = None, graph=None,
+                 thread_id: str | None = None) -> AnalystState:
     graph = graph or build_graph()
-    return graph.invoke({
-        "question": question,
-        "today": (today or date.today()).isoformat(),
-        "attempts": 0,
-        "columns": [],
-        "rows": [],
-    })
+    config = {"configurable": {"thread_id": thread_id}} if thread_id else None
+    return graph.invoke(new_turn(question, today), config)

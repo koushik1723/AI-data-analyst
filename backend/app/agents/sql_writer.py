@@ -33,10 +33,10 @@ Schema:
 _SQL_BLOCK = re.compile(r"```(?:sql)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 
 
-def first_message(question: str, today: str, plan_text: str) -> dict:
+def first_message(question: str, today: str, plan_text: str, history_text: str = "") -> dict:
     return {
         "role": "user",
-        "content": f"Today's date: {today}\nQuestion: {question}\nPlan: {plan_text}",
+        "content": f"{history_text}Today's date: {today}\nQuestion: {question}\nPlan: {plan_text}",
     }
 
 

@@ -4,19 +4,23 @@ import logging
 import re
 import time
 import uuid
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from datetime import date
 from functools import lru_cache
 from typing import Iterator
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
+from langgraph.checkpoint.postgres import PostgresSaver
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from app.config import ADMIN_DATABASE_URL
 from app.db import readonly_engine
-from app.graph import build_graph
+from app.graph import build_graph, new_turn
 from app.llm import LLMError
 from app.ratelimit import rate_limited_user
 from app.security import User, authenticate, create_access_token, current_user
@@ -41,9 +45,20 @@ log.addHandler(_handler)
 log.setLevel(logging.INFO)
 log.propagate = False
 
-_SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+SAFE_ID_PATTERN = r"^[A-Za-z0-9._-]{1,64}$"
+_SAFE_ID = re.compile(SAFE_ID_PATTERN)
 
-app = FastAPI(title="AI Data Analyst", version="0.2.0")
+_checkpoint_pool: ConnectionPool | None = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    if _checkpoint_pool is not None:
+        _checkpoint_pool.close()
+
+
+app = FastAPI(title="AI Data Analyst", version="0.3.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -88,10 +103,15 @@ class TokenResponse(BaseModel):
 class ChatRequest(BaseModel):
     question: str = Field(min_length=3, max_length=500,
                           examples=["Which region's sales dropped last month?"])
+    thread_id: str | None = Field(
+        default=None, pattern=SAFE_ID_PATTERN,
+        description="Send the thread_id from a previous response to ask a follow-up. "
+                    "Omit it to start a new conversation.")
 
 
 class ChatResponse(BaseModel):
     request_id: str
+    thread_id: str
     status: str  # ok | unanswerable | failed
     answer: str
     sql: str | None = None
@@ -105,18 +125,35 @@ class ChatResponse(BaseModel):
 
 @lru_cache(maxsize=1)
 def get_graph():
-    """The compiled pipeline. Tests override this with a graph using a fake LLM."""
-    return build_graph()
+    """The compiled pipeline with Postgres checkpoints (conversation memory).
+
+    Checkpoint tables live in the `memory` schema (see its migration), which analyst_ro
+    cannot read. Tests override this with a graph using a fake LLM + in-memory saver.
+    """
+    global _checkpoint_pool
+    _checkpoint_pool = ConnectionPool(
+        ADMIN_DATABASE_URL.replace("postgresql+psycopg://", "postgresql://"),
+        max_size=10,
+        open=True,
+        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row,
+                "options": "-c search_path=memory"},
+    )
+    saver = PostgresSaver(_checkpoint_pool)
+    saver.setup()  # creates/migrates checkpoint tables (idempotent)
+    return build_graph(checkpointer=saver)
 
 
-def _initial_state(question: str) -> dict:
-    return {"question": question.strip(), "today": date.today().isoformat(),
-            "attempts": 0, "columns": [], "rows": []}
+def _thread(user: User, thread_id: str | None) -> tuple[str, dict]:
+    """Public thread id + graph config. The stored key is scoped to the user, so one
+    user can never load another user's conversation by guessing its id."""
+    thread_id = thread_id or uuid.uuid4().hex
+    return thread_id, {"configurable": {"thread_id": f"{user.username}:{thread_id}"}}
 
 
-def _to_response(state: dict, request_id: str) -> ChatResponse:
+def _to_response(state: dict, request_id: str, thread_id: str) -> ChatResponse:
     return ChatResponse(
         request_id=request_id,
+        thread_id=thread_id,
         status=state.get("status", "failed"),
         answer=state.get("answer", ""),
         sql=state.get("sql") if state.get("status") == "ok" else None,
@@ -171,14 +208,15 @@ def list_tables(user: User = Depends(current_user)) -> list[Table]:
 def chat(body: ChatRequest, user: User = Depends(rate_limited_user),
          graph=Depends(get_graph)) -> ChatResponse:
     request_id = request_id_var.get()
-    log.info("chat user=%s question=%r", user.username, body.question)
+    thread_id, config = _thread(user, body.thread_id)
+    log.info("chat user=%s thread=%s question=%r", user.username, thread_id, body.question)
     try:
-        state = graph.invoke(_initial_state(body.question))
+        state = graph.invoke(new_turn(body.question), config)
     except LLMError as e:
         log.error("LLM error: %s", e)
         raise HTTPException(status_code=502, detail="The language model is unavailable. "
                                                     "Please try again shortly.")
-    response = _to_response(state, request_id)
+    response = _to_response(state, request_id, thread_id)
     log.info("chat done status=%s attempts=%s", response.status, response.attempts)
     return response
 
@@ -202,12 +240,14 @@ def chat_stream(body: ChatRequest, user: User = Depends(rate_limited_user),
                 graph=Depends(get_graph)) -> StreamingResponse:
     """Server-Sent Events: one `step` event per finished pipeline node, then `result`."""
     request_id = request_id_var.get()
-    log.info("chat/stream user=%s question=%r", user.username, body.question)
+    thread_id, config = _thread(user, body.thread_id)
+    log.info("chat/stream user=%s thread=%s question=%r", user.username, thread_id,
+             body.question)
 
     def events() -> Iterator[str]:
-        state = _initial_state(body.question)
+        state = new_turn(body.question)
         try:
-            for update in graph.stream(state, stream_mode="updates"):
+            for update in graph.stream(state, config, stream_mode="updates"):
                 for node, changes in update.items():
                     state.update(changes or {})
                     step = {"node": node, "label": _STEP_LABELS.get(node, node)}
@@ -218,7 +258,7 @@ def chat_stream(body: ChatRequest, user: User = Depends(rate_limited_user),
                     if node == "sql_writer":
                         step["attempt"] = changes.get("attempts")
                     yield _sse("step", step)
-            yield _sse("result", _to_response(state, request_id).model_dump())
+            yield _sse("result", _to_response(state, request_id, thread_id).model_dump())
         except LLMError as e:
             log.error("LLM error: %s", e)
             yield _sse("error", {"request_id": request_id,

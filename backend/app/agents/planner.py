@@ -8,6 +8,7 @@ PLANNER_PROMPT = """You plan how to answer business questions from a sales datab
 You do not write SQL. Read the question and the schema, then return a JSON object:
 
 {{
+  "standalone_question": "the question rewritten to make sense on its own (see below)",
   "answerable": true or false,
   "reason": "if not answerable: one sentence the user will read explaining why",
   "metric": "what to measure, e.g. revenue = SUM(orders.total) of completed orders",
@@ -20,6 +21,9 @@ You do not write SQL. Read the question and the schema, then return a JSON objec
 }}
 
 Rules:
+- Earlier turns of the conversation may be included. If the question is a follow-up
+  ("and the month before?", "break that down by category"), resolve it into a complete
+  standalone_question using those turns, with explicit dates. Otherwise repeat the question.
 - Dates are inclusive. Resolve relative dates against the date given with the question;
   "last month" is the previous full calendar month, and a "drop" or "change" compares it with
   the month before.
@@ -34,19 +38,45 @@ Schema:
 # If the planner's reply can't be parsed, let the SQL writer try on its own.
 FALLBACK_PLAN = {"answerable": True, "notes": "planner output unavailable"}
 
+HISTORY_TURNS_IN_PROMPT = 3
+_MAX_SQL_CHARS = 1500
+
+
+def history_as_text(history: list[dict] | None) -> str:
+    """Compact text of the last few turns, for prompts. Empty string if no history."""
+    turns = (history or [])[-HISTORY_TURNS_IN_PROMPT:]
+    if not turns:
+        return ""
+    lines = ["Earlier in this conversation:"]
+    for i, t in enumerate(turns, 1):
+        lines.append(f"{i}. Question: {t.get('question')}")
+        if t.get("sql"):
+            lines.append(f"   SQL: {t['sql'][:_MAX_SQL_CHARS]}")
+        lines.append(f"   Answer: {t.get('answer')}")
+    return "\n".join(lines) + "\n\n"
+
 
 def plan_question(
-    llm: Callable[[str, list[dict]], str], schema: str, question: str, today: str
+    llm: Callable[[str, list[dict]], str],
+    schema: str,
+    question: str,
+    today: str,
+    history: list[dict] | None = None,
 ) -> dict:
     reply = llm(
         PLANNER_PROMPT.format(schema=schema),
-        [{"role": "user", "content": f"Today's date: {today}\nQuestion: {question}"}],
+        [{"role": "user",
+          "content": f"{history_as_text(history)}Today's date: {today}\nQuestion: {question}"}],
     )
     plan = parse_json_reply(reply)
     if not plan or not isinstance(plan.get("answerable"), bool):
-        return dict(FALLBACK_PLAN)
+        plan = dict(FALLBACK_PLAN)
+    sq = plan.get("standalone_question")
+    if not isinstance(sq, str) or not sq.strip():
+        plan["standalone_question"] = question
     return plan
 
 
 def plan_as_text(plan: dict) -> str:
-    return json.dumps({k: v for k, v in plan.items() if k not in ("answerable", "reason")})
+    hidden = ("answerable", "reason", "standalone_question")
+    return json.dumps({k: v for k, v in plan.items() if k not in hidden})

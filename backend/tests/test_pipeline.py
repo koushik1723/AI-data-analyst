@@ -143,3 +143,53 @@ def test_unparseable_planner_output_still_answers():
     state = run_pipeline("list regions", TODAY,
                          build_graph(llm=llm, run=regions_only, schema=fake_schema))
     assert state["status"] == "ok"
+
+
+# ---- conversation memory -------------------------------------------------------
+
+from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
+
+from app.graph import MAX_HISTORY_TURNS, keep_recent_turns  # noqa: E402
+
+
+def test_follow_up_sees_history_and_turn_state_is_reset():
+    plan2 = json.dumps({"answerable": True,
+                        "standalone_question": "Which region's sales dropped in October 2026?"})
+    llm = FakeLLM(
+        # turn 1: one rejected query, then a good one
+        PLAN, "```sql\nSELECT email FROM customers\n```", "```sql\nSELECT name FROM regions\n```",
+        INSIGHT,
+        # turn 2: follow-up
+        plan2, "```sql\nSELECT name FROM regions\n```", INSIGHT,
+    )
+    graph = build_graph(llm=llm, run=regions_only, schema=fake_schema,
+                        checkpointer=InMemorySaver())
+
+    s1 = run_pipeline("Which region's sales dropped last month?", TODAY, graph, thread_id="t1")
+    assert s1["attempts"] == 2
+
+    s2 = run_pipeline("and the month before?", TODAY, graph, thread_id="t1")
+    planner_input = llm.calls[4][1][0]["content"]
+    assert "Earlier in this conversation" in planner_input
+    assert "Which region's sales dropped last month?" in planner_input
+    writer_messages = llm.calls[5][1]
+    assert len(writer_messages) == 1                     # previous turn's retries not carried over
+    assert "October 2026" in writer_messages[0]["content"]  # standalone question used
+    assert s2["attempts"] == 1
+    assert len(s2["history"]) == 2
+
+
+def test_separate_threads_do_not_share_history():
+    llm = FakeLLM(PLAN, "```sql\nSELECT name FROM regions\n```", INSIGHT,
+                  PLAN, "```sql\nSELECT name FROM regions\n```", INSIGHT)
+    graph = build_graph(llm=llm, run=regions_only, schema=fake_schema,
+                        checkpointer=InMemorySaver())
+    run_pipeline("list regions", TODAY, graph, thread_id="a")
+    run_pipeline("list regions again", TODAY, graph, thread_id="b")
+    assert "Earlier in this conversation" not in llm.calls[3][1][0]["content"]
+
+
+def test_history_is_capped():
+    turns = [{"question": str(i)} for i in range(MAX_HISTORY_TURNS + 5)]
+    kept = keep_recent_turns(turns[:-1], turns[-1:])
+    assert len(kept) == MAX_HISTORY_TURNS and kept[-1]["question"] == turns[-1]["question"]
