@@ -3,3 +3,7 @@ alembic
 psycopg[binary]
 faker
 python-dotenv
+fastapi
+uvicorn[standard]
+httpx
+pytest>=8,<9
