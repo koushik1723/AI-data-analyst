@@ -34,7 +34,9 @@ GET /health, POST /v1/chat -> {answer, sql, rows, chart_spec}, GET /v1/tables
 Day 1 DB+seed+SQL agent | Day 2 planner/validator/insight in LangGraph | Day 3 gateways+auth | Day 4 guardrails+evals | Day 5 React UI + MCP plugin + README
 
 ## Current status
-Day 1 done: Postgres in Docker, schema + seed (West sales drop planted last month), analyst_ro role, FastAPI /health + /v1/tables, SQL validator (sqlglot), SQL agent with retry loop (backend/ask.py CLI). LLM: Groq via LiteLLM, model groq/openai/gpt-oss-120b (set in .env). Python 3.10 venv in backend/.venv (3.11 not installed). Next: Day 2 LangGraph pipeline (planner -> SQL agent -> validator -> insight agent).
+Day 1 done: Postgres in Docker, schema + seed (West sales drop planted last month), analyst_ro role, FastAPI /health + /v1/tables, SQL validator (sqlglot), SQL agent with retry loop (backend/ask.py CLI). LLM: Groq via LiteLLM, model groq/openai/gpt-oss-120b (set in .env). Python 3.10 venv in backend/.venv (3.11 not installed).
+Day 2 done: LangGraph pipeline in backend/app/graph.py (planner -> sql_writer -> validator -> insight, retry edge, unanswerable/failed exits); agents in backend/app/agents/; diagram in docs/pipeline.md. Known gap: comparison queries sometimes return only matching groups, not all groups (evals to measure).
+Next: Day 3 gateways + auth (POST /v1/chat with SSE streaming, JWT, rate limit, request ID, LangGraph Postgres checkpoints).
 
 ## How to help me
 I'm learning. Explain each step briefly before the code, keep steps small, and tell me what to run and what I should see.
