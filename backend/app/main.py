@@ -21,7 +21,7 @@ from sqlalchemy import text
 from app.config import ADMIN_DATABASE_URL
 from app.db import readonly_engine
 from app.graph import build_production_graph, new_turn
-from app.llm import LLMError
+from app.llm import LLMError, RateLimitedError
 from app.ratelimit import rate_limited_user
 from app.security import User, authenticate, create_access_token, current_user
 
@@ -216,8 +216,7 @@ def chat(body: ChatRequest, user: User = Depends(rate_limited_user),
         state = graph.invoke(new_turn(body.question), config)
     except LLMError as e:
         log.error("LLM error: %s", e)
-        raise HTTPException(status_code=502, detail="The language model is unavailable. "
-                                                    "Please try again shortly.")
+        raise HTTPException(status_code=502, detail=_llm_message(e))
     response = _to_response(state, request_id, thread_id)
     log.info("chat done status=%s attempts=%s", response.status, response.attempts)
     return response
@@ -225,6 +224,13 @@ def chat(body: ChatRequest, user: User = Depends(rate_limited_user),
 
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+def _llm_message(error: LLMError) -> str:
+    if isinstance(error, RateLimitedError):
+        return ("The AI model's usage limit has been reached (free-tier quota). "
+                "Please try again in a few minutes.")
+    return "The language model is unavailable. Please try again shortly."
 
 
 _STEP_LABELS = {
@@ -268,7 +274,7 @@ def chat_stream(body: ChatRequest, user: User = Depends(rate_limited_user),
         except LLMError as e:
             log.error("LLM error: %s", e)
             yield _sse("error", {"request_id": request_id,
-                                 "detail": "The language model is unavailable."})
+                                 "detail": _llm_message(e)})
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache",
