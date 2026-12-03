@@ -2,6 +2,10 @@
 
 Generated from `backend/app/graph.py` (`build_graph().get_graph().draw_mermaid()`).
 
+The `analyzer` node handles "why" questions: it runs a fixed set of drill-down queries
+(drivers, regions, categories) instead of asking the LLM for SQL, and falls back to
+`sql_writer` if it can't investigate.
+
 ```mermaid
 ---
 config:
@@ -13,6 +17,7 @@ graph TD;
 	input_guard(input_guard)
 	blocked(blocked)
 	planner(planner)
+	analyzer(analyzer)
 	sql_writer(sql_writer)
 	validator(validator)
 	insight(insight)
@@ -21,11 +26,14 @@ graph TD;
 	failed(failed)
 	__end__([<p>__end__</p>]):::last
 	__start__ --> input_guard;
+	analyzer -.-> insight;
+	analyzer -.-> sql_writer;
 	input_guard -.-> blocked;
 	input_guard -.-> planner;
 	insight --> output_guard;
 	output_guard -.-> __end__;
 	output_guard -.-> insight;
+	planner -.-> analyzer;
 	planner -.-> sql_writer;
 	planner -.-> unanswerable;
 	sql_writer --> validator;

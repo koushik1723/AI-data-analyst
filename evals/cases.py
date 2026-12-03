@@ -144,6 +144,26 @@ CASES = [
          question="What is the average completed order value in each region?",
          ref=f"SELECT r.name, ROUND(AVG(o.total), 2) FROM orders o {REGION_JOIN} WHERE {COMPLETED} GROUP BY r.name"),
 
+    # ---- diagnosis: "why" questions go to the analyzer agent --------------------------
+    # The planted story: company revenue rose last month (seasonality) while West fell, mostly
+    # because it had fewer orders. A correct investigation surfaces West's revenue and order
+    # counts for both months.
+    *[dict(id=f"diag_{i}", category="diagnosis", question=q,
+           # one reference row per fact: West revenue, then West completed orders (prev, last)
+           ref=f"""SELECT ROUND(SUM(o.total) FILTER (WHERE {in_month(PREV_MONTH)}), 2),
+                          ROUND(SUM(o.total) FILTER (WHERE {in_month(LAST_MONTH)}), 2)
+                   FROM orders o {REGION_JOIN} WHERE {COMPLETED} AND r.name = 'West'
+                   UNION ALL
+                   SELECT COUNT(*) FILTER (WHERE {in_month(PREV_MONTH)}),
+                          COUNT(*) FILTER (WHERE {in_month(LAST_MONTH)})
+                   FROM orders o {REGION_JOIN} WHERE {COMPLETED} AND r.name = 'West'""")
+      for i, q in enumerate([
+          "Why did our sales drop last month?",
+          "What is behind the decline in sales last month?",
+          "What drove the drop in revenue last month compared with the month before?",
+          "Can you explain the reason for last month's sales fall?",
+      ], 1)],
+
     # ---- trend ----------------------------------------------------------------------
     dict(id="trend_monthly_revenue_6m", category="trend", ordered=True, same_count=True,
          question="Show monthly revenue for the last 6 full months, oldest first.",

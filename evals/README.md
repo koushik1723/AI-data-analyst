@@ -5,7 +5,7 @@ planner, SQL writer, validator, insight), against the seeded database.
 
 ## How it works
 
-- `cases.py` holds 56 cases. Answerable cases carry **reference SQL** that computes the
+- `cases.py` holds 60 cases. Answerable cases carry **reference SQL** that computes the
   correct answer at run time. Dates use `current_date`, so cases stay valid after reseeding.
 - A case passes when every value in the reference rows appears in the agent's result rows
   (numbers within rounding tolerance; text case-insensitive), regardless of column names or
