@@ -12,4 +12,4 @@ READONLY_DATABASE_URL = os.environ.get("READONLY_DATABASE_URL", "")
 ANALYST_RO_PASSWORD = os.environ.get("ANALYST_RO_PASSWORD", "")
 
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
-LLM_MODEL = os.environ.get("LLM_MODEL", "claude-opus-5-5")
+LLM_MODEL = os.environ.get("LLM_MODEL", "groq/llama-3.3-70b-versatile")
