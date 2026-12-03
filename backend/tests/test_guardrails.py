@@ -140,3 +140,9 @@ def test_still_ungrounded_after_rewrite_falls_back():
     assert state["status"] == "ok"
     assert state["answer"] == UNGROUNDED_FALLBACK
     assert any("61%" in w for w in state["warnings"])
+
+
+def test_comma_formatted_number_is_not_treated_as_a_year():
+    # Real eval finding: the answer said "Jan 1,974" when the data said 974.
+    assert ungrounded_numbers("Orders: Jan 1,974; Feb 858.", [["2026-01-01", 974], ["2026-02-01", 858]]) == ["1,974"]
+    assert ungrounded_numbers("Orders in 2026 grew.", [[974]]) == []

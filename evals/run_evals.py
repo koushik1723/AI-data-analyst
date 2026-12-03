@@ -40,8 +40,11 @@ def _is_num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def _num_eq(agent: float, ref: float, percent: bool) -> bool:
-    tol = max(0.01, 0.005 * abs(ref))
+def _num_eq(agent: float, ref, percent: bool) -> bool:
+    if isinstance(ref, int) and not percent:
+        return agent == ref  # counts must match exactly
+    # Money/averages: allow last-digit rounding; percentages: allow 1-decimal rounding.
+    tol = max(0.01, (0.005 if percent else 0.001) * abs(ref))
     if abs(agent - ref) <= tol:
         return True
     return percent and (abs(agent * 100 - ref) <= tol or abs(agent - ref * 100) <= tol * 100)
@@ -51,19 +54,20 @@ def _cell_in_row(value, row: list, percent: bool) -> bool:
     if value is None:
         return True
     if _is_num(value):
-        return any(_is_num(c) and _num_eq(float(c), float(value), percent) for c in row)
+        return any(_is_num(c) and _num_eq(float(c), value, percent) for c in row)
     text = str(value).strip().lower()
     return any(isinstance(c, str) and c.strip().lower() == text for c in row)
 
 
 def score_values(case: dict, ref_rows: list[list], agent_rows: list[list]) -> tuple[bool, str]:
-    positions = []
+    positions, used = [], set()
     for ref in ref_rows[:MAX_REF_ROWS]:
-        match = next((i for i, row in enumerate(agent_rows)
-                      if all(_cell_in_row(v, row, case.get("percent", False)) for v in ref)), None)
+        match = next((i for i, row in enumerate(agent_rows) if i not in used
+                      and all(_cell_in_row(v, row, case.get("percent", False)) for v in ref)), None)
         if match is None:
             return False, f"expected row {ref} not found in agent rows"
         positions.append(match)
+        used.add(match)
     if case.get("ordered") and positions != sorted(positions):
         return False, "rows found but in the wrong order"
     if case.get("same_count") and len(agent_rows) != len(ref_rows):

@@ -32,7 +32,10 @@ _FOREIGN_KEYS = text(
 
 NOTES = (
     "Notes: orders.status is one of 'completed', 'cancelled', 'returned'; "
-    "revenue/sales means SUM(orders.total) over completed orders unless asked otherwise."
+    "revenue/sales means SUM(orders.total) over completed orders unless asked otherwise. "
+    "products.price is the selling price customers pay; products.cost is our own unit cost. "
+    "\"How much a product costs\" or \"products that cost more than $X\" means price; "
+    "use cost only for margin/profit or when our cost is explicitly asked for."
 )
 
 

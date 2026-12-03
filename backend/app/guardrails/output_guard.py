@@ -58,7 +58,9 @@ def _numbers_in(text: str) -> list[tuple[str, float, float]]:
         scale = _SCALE.get(unit, 1.0)
         # Skip things that are rarely data: years, and small whole numbers like
         # "top 5", "3 months", day-of-month. (Trade-off: small counts aren't checked.)
-        if not unit and decimals == 0 and (value <= 31 or 1900 <= value <= 2100):
+        # A thousands separator means it's not a year: "1,974" is checked.
+        is_year = 1900 <= value <= 2100 and "," not in m.group(1)
+        if not unit and decimals == 0 and (value <= 31 or is_year):
             continue
         found.append((m.group(0).strip(), value * scale, 0.5 * 10 ** -decimals * scale))
     return found
