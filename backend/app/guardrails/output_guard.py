@@ -14,7 +14,8 @@ PHONE = re.compile(r"(?<![\w.])\+?\d{1,3}?[\s.-]?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{
 
 _DASHES = str.maketrans({"‑": "-", "‒": "-", "–": "-", "−": "-"})
 _NUMBER = re.compile(
-    r"(?<![\w.])\$?(\d[\d,]*(?:\.\d+)?)\s*(%|k\b|thousand\b|m\b|million\b|bn\b|b\b|billion\b)?",
+    # Commas only as thousands separators ("1,974"), so "2026," at a clause end stays "2026".
+    r"(?<![\w.])\$?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(%|k\b|thousand\b|m\b|million\b|bn\b|b\b|billion\b)?",
     re.IGNORECASE,
 )
 _SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6,

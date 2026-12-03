@@ -146,3 +146,8 @@ def test_comma_formatted_number_is_not_treated_as_a_year():
     # Real eval finding: the answer said "Jan 1,974" when the data said 974.
     assert ungrounded_numbers("Orders: Jan 1,974; Feb 858.", [["2026-01-01", 974], ["2026-02-01", 858]]) == ["1,974"]
     assert ungrounded_numbers("Orders in 2026 grew.", [[974]]) == []
+
+
+def test_year_followed_by_a_comma_is_still_a_year():
+    # Real MCP finding: "In November 2026, West fell" was flagged as the number "2026,".
+    assert ungrounded_numbers("In November 2026, West fell 37.05%.", [["West", -37.05]]) == []
