@@ -95,9 +95,23 @@ def _candidates(rows: list[list]) -> set[float]:
     return values
 
 
-def ungrounded_numbers(answer: str, rows: list[list], question: str = "") -> list[str]:
-    """Numbers in the answer that can't be traced to the rows (or the question)."""
-    candidates = _candidates(rows)
+def _strict_candidates(rows: list[list]) -> set[float]:
+    """Only values that appear in the rows, and differences between two values of one row.
+    For evidence tables that already contain every number the answer needs (change, change %):
+    the broad derivations above get so dense there that an invented percentage would match."""
+    values: set[float] = set()
+    for r in rows[:MAX_ROWS_CHECKED]:
+        nums = [float(v) for v in r if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        values.update(abs(v) for v in nums)
+        values.update(abs(a - b) for a, b in combinations(nums, 2))
+    return values
+
+
+def ungrounded_numbers(answer: str, rows: list[list], question: str = "",
+                       strict: bool = False) -> list[str]:
+    """Numbers in the answer that can't be traced to the rows (or the question).
+    strict=True accepts only values present in the rows (see _strict_candidates)."""
+    candidates = _strict_candidates(rows) if strict else _candidates(rows)
     in_question = {v for _, v, _ in _numbers_in(question)}
     missing = []
     for text, value, tol in _numbers_in(answer):

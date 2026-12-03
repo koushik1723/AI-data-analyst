@@ -232,6 +232,7 @@ _STEP_LABELS = {
     "blocked": "Question blocked by safety checks",
     "output_guard": "Checking the answer against the data",
     "planner": "Understanding the question",
+    "analyzer": "Investigating what changed and why",
     "sql_writer": "Writing SQL",
     "validator": "Checking and running the query",
     "insight": "Explaining the results",

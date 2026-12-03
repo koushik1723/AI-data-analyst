@@ -10,6 +10,9 @@ You do not write SQL. Read the question and the schema, then return a JSON objec
 {{
   "standalone_question": "the question rewritten to make sense on its own (see below)",
   "answerable": true or false,
+  "intent": "lookup" or "diagnose",
+  "direction": "down" or "up" or null,
+  "focus": {{"dimension": "region", "value": "the region name"}} or null,
   "reason": "if not answerable: one sentence the user will read explaining why",
   "metric": "what to measure, e.g. revenue = SUM(orders.total) of completed orders",
   "tables": ["tables needed"],
@@ -27,6 +30,14 @@ Rules:
 - Dates are inclusive. Resolve relative dates against the date given with the question;
   "last month" is the previous full calendar month, and a "drop" or "change" compares it with
   the month before.
+- intent "diagnose": the user asks WHY a number changed or what caused / drove / is behind a
+  drop or rise ("why did sales drop?", "what is behind the decline in the West?", "reason for
+  the fall"). Everything else is "lookup", including "which region dropped?" (that asks where,
+  not why). For diagnose also fill time_range (the period that changed) and compare_to (the
+  equal-length period right before it), with explicit dates. direction is "down" for a drop /
+  decline / fall / low, "up" for a rise / growth / spike, else null. focus is set only when the
+  question is about one specific region (a follow-up like "why?" after a West answer counts);
+  otherwise null. If the question is about one product, category or customer, use "lookup".
 - Not answerable: the data does not exist in the schema (e.g. marketing spend, website
   visits), the question asks for personal data such as customer emails, or it asks to change
   data. Do not refuse just because a question is vague; state your assumption in "notes".

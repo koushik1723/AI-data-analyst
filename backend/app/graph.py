@@ -3,12 +3,13 @@
     START -> input_guard --(blocked)--> blocked -> END
                  |
               planner --(unanswerable)--> unanswerable -> END
-                 |
-             sql_writer <-----------------+
+                 |  \\--("why" question)--> analyzer --(can't investigate)--+
+                 |                              | evidence rows               |
+             sql_writer <-------------------------------------------------- +
                  |                        | error, retries left
              validator -------------------+
                  | ok           | out of retries
-              insight <----+   failed -> END
+              insight <----+   failed -> END   (analyzer also goes straight to insight)
                  |         | ungrounded numbers, one rewrite
             output_guard --+
                  |
@@ -27,7 +28,8 @@ from typing import Annotated, Callable, TypedDict
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.agents.insight import explain
+from app.agents.analyzer import analyze, describe_periods, resolve_focus_region, resolve_periods
+from app.agents.insight import DIAGNOSE_PROMPT, INSIGHT_PROMPT, explain
 from app.agents.planner import history_as_text, plan_as_text, plan_question
 from app.agents.sql_writer import (
     SQL_WRITER_PROMPT, extract_sql, feedback_message, first_message, run_sql,
@@ -73,6 +75,7 @@ class AnalystState(TypedDict, total=False):
     insight_feedback: str | None
     warnings: list[str]
     status: str  # ok | unanswerable | failed | blocked
+    mode: str  # "diagnose" when the analyzer produced the rows, else ""
 
 
 def new_turn(question: str, today: date | None = None) -> dict:
@@ -84,6 +87,7 @@ def new_turn(question: str, today: date | None = None) -> dict:
         "input_check": {}, "plan": {}, "sql_messages": [], "attempts": 0, "sql": None,
         "columns": [], "rows": [], "error": None, "answer": "", "chart": None,
         "insight_attempts": 0, "insight_feedback": None, "warnings": [], "status": "",
+        "mode": "",
     }
 
 
@@ -149,9 +153,23 @@ def build_graph(
             "sql_messages": state["sql_messages"] + [feedback_message(error)],
         }
 
+    def analyzer(state: AnalystState) -> dict:
+        result = analyze(run, state["plan"])
+        if not result.ok:  # fall back to the normal SQL path
+            return {"error": result.error, "mode": ""}
+        return {"sql": result.sql, "columns": result.columns, "rows": result.rows,
+                "error": None, "mode": "diagnose"}
+
     def insight(state: AnalystState) -> dict:
-        result = explain(llm, _standalone(state), state["sql"], state["columns"], state["rows"],
-                         feedback=state.get("insight_feedback"))
+        question = _standalone(state)
+        prompt = INSIGHT_PROMPT
+        if state.get("mode") == "diagnose":
+            prompt = DIAGNOSE_PROMPT
+            previous, current = resolve_periods(state["plan"])
+            question += "\n" + describe_periods(previous, current,
+                                                 resolve_focus_region(state["plan"]))
+        result = explain(llm, question, state["sql"], state["columns"], state["rows"],
+                         feedback=state.get("insight_feedback"), prompt=prompt)
         return {"answer": result["answer"], "chart": result["chart"],
                 "insight_attempts": state.get("insight_attempts", 0) + 1}
 
@@ -162,7 +180,8 @@ def build_graph(
         if n_answer + n_rows:
             warnings.append(f"Masked {n_answer + n_rows} personal data value(s).")
 
-        missing = ungrounded_numbers(answer, rows, _standalone(state))
+        missing = ungrounded_numbers(answer, rows, _standalone(state),
+                                     strict=state.get("mode") == "diagnose")
         if missing and state["insight_attempts"] < MAX_INSIGHT_ATTEMPTS:
             return {"insight_feedback": (
                 f"it contains numbers not found in or derivable from the rows: "
@@ -192,7 +211,15 @@ def build_graph(
         return "planner" if state["input_check"]["allowed"] else "blocked"
 
     def after_planner(state: AnalystState) -> str:
-        return "sql_writer" if state["plan"].get("answerable", True) else "unanswerable"
+        plan = state["plan"]
+        if not plan.get("answerable", True):
+            return "unanswerable"
+        if plan.get("intent") == "diagnose" and resolve_periods(plan):
+            return "analyzer"
+        return "sql_writer"
+
+    def after_analyzer(state: AnalystState) -> str:
+        return "sql_writer" if state.get("error") else "insight"
 
     def after_validator(state: AnalystState) -> str:
         if state.get("error") is None:
@@ -205,14 +232,16 @@ def build_graph(
     # ---- wiring ------------------------------------------------------------
     g = StateGraph(AnalystState)
     for name, fn in [("input_guard", input_guard), ("blocked", blocked), ("planner", planner),
-                     ("sql_writer", sql_writer), ("validator", validator), ("insight", insight),
+                     ("analyzer", analyzer), ("sql_writer", sql_writer), ("validator", validator),
+                     ("insight", insight),
                      ("output_guard", output_guard), ("unanswerable", unanswerable),
                      ("failed", failed)]:
         g.add_node(name, fn)
 
     g.add_edge(START, "input_guard")
     g.add_conditional_edges("input_guard", after_input_guard, ["planner", "blocked"])
-    g.add_conditional_edges("planner", after_planner, ["sql_writer", "unanswerable"])
+    g.add_conditional_edges("planner", after_planner, ["analyzer", "sql_writer", "unanswerable"])
+    g.add_conditional_edges("analyzer", after_analyzer, ["sql_writer", "insight"])
     g.add_edge("sql_writer", "validator")
     g.add_conditional_edges("validator", after_validator, ["insight", "sql_writer", "failed"])
     g.add_edge("insight", "output_guard")
