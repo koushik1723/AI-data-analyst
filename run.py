@@ -87,8 +87,24 @@ def check_env() -> None:
             fail(f"Set {key} in .env, then run this again.")
 
 
+def find_docker() -> bool:
+    """Docker Desktop is often installed but missing from a terminal's PATH (the terminal was
+    opened before the install). Look in the usual places and add the folder to PATH."""
+    if shutil.which("docker"):
+        return True
+    candidates = [
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/DockerDesktop/resources/bin",
+        Path(os.environ.get("ProgramFiles", "")) / "Docker/Docker/resources/bin",
+    ]
+    for folder in candidates:
+        if (folder / "docker.exe").exists():
+            os.environ["PATH"] = str(folder) + os.pathsep + os.environ["PATH"]
+            return True
+    return False
+
+
 def start_database() -> None:
-    if not shutil.which("docker"):
+    if not find_docker():
         fail("Docker was not found. Install and start Docker Desktop, then run this again.")
     probe = run(["docker", "info"], check=False, capture_output=True)
     if probe.returncode != 0:
