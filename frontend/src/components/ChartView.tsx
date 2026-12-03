@@ -30,9 +30,13 @@ interface Props {
  * ring, hairline recessive grid, legend only for 2+ series, tooltip on hover.
  * "pie" is drawn as bars: length compares shares more accurately than angle.
  */
-export default function ChartView({ spec, columns, rows }: Props) {
+export default function ChartView({ spec, columns, rows: allRows }: Props) {
   const theme = useTheme();
   const t = chartTokens(theme.palette.mode);
+
+  // A spec may plot just one breakdown of a mixed table (the analyzer's evidence rows).
+  const filterAt = spec?.filter ? columns.indexOf(spec.filter.column) : -1;
+  const rows = spec?.filter && filterAt >= 0 ? allRows.filter((r) => r[filterAt] === spec.filter!.equals) : allRows;
 
   if (!spec || spec.type === "table" || rows.length === 0) return null;
 

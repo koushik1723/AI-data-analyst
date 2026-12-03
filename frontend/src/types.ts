@@ -7,6 +7,8 @@ export interface ChartSpec {
   x: string | null;
   y: string[];
   title: string;
+  /** Plot only the rows where `column` equals `equals` (e.g. one breakdown of a mixed table). */
+  filter?: { column: string; equals: string } | null;
 }
 
 export type Cell = string | number | boolean | null;

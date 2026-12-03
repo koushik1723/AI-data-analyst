@@ -28,7 +28,9 @@ from typing import Annotated, Callable, TypedDict
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.agents.analyzer import analyze, describe_periods, resolve_focus_region, resolve_periods
+from app.agents.analyzer import (
+    analyze, describe_periods, diagnose_chart, resolve_focus_region, resolve_periods,
+)
 from app.agents.insight import DIAGNOSE_PROMPT, INSIGHT_PROMPT, explain
 from app.agents.planner import history_as_text, plan_as_text, plan_question
 from app.agents.sql_writer import (
@@ -170,6 +172,8 @@ def build_graph(
                                                  resolve_focus_region(state["plan"]))
         result = explain(llm, question, state["sql"], state["columns"], state["rows"],
                          feedback=state.get("insight_feedback"), prompt=prompt)
+        if state.get("mode") == "diagnose":  # the analyzer knows which rows make a clean chart
+            result["chart"] = diagnose_chart(state["rows"], resolve_focus_region(state["plan"]))
         return {"answer": result["answer"], "chart": result["chart"],
                 "insight_attempts": state.get("insight_attempts", 0) + 1}
 

@@ -247,3 +247,16 @@ def analyze(run: Run, plan: dict) -> Analysis:
 
     text = "\n\n".join(f"-- {comment}\n{sql};" for comment, sql in steps)
     return Analysis(ok=True, sql=text, rows=rows)
+
+
+def diagnose_chart(rows: list[list], region: str | None = None) -> dict:
+    """Bar chart of the revenue change for ONE breakdown of the evidence rows: the regions,
+    or (when the question is about a single region) its product categories. Built here, not
+    by the LLM, so it always references real columns. The spec's `filter` tells the UI which
+    rows of the evidence table to plot."""
+    dimension = "region" if any(r[0] == "region" for r in rows) else f"category (within {region})"
+    if not any(r[0] == dimension for r in rows):
+        return {"type": "table", "x": None, "y": [], "title": ""}
+    title = "Revenue change by region" if dimension == "region" else         f"Revenue change by category in {region}"
+    return {"type": "bar", "x": "segment", "y": ["change"], "title": title,
+            "filter": {"column": "dimension", "equals": dimension}}

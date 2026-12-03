@@ -43,8 +43,7 @@ average order value, cancelled/returned orders), "region", and drill-downs "driv
 and "category (within X)" for the region that moved most. Return a JSON object:
 
 {
-  "answer": "3-5 plain-English sentences",
-  "chart": {"type": "table", "x": null, "y": [], "title": ""}
+  "answer": "3-5 plain-English sentences"
 }
 
 Rules for the answer:

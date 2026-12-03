@@ -144,7 +144,11 @@ def test_why_question_skips_the_sql_writer():
     system, messages = llm.calls[1]
     assert "WHY a business metric changed" in system
     assert "2026-11-01" in messages[0]["content"]
-    assert state["chart"]["type"] == "table" or state["chart"]["y"] == ["change"]
+    chart = state["chart"]  # built by the analyzer, not the LLM's (ignored) suggestion
+    assert chart["type"] == "bar" and chart["y"] == ["change"] and chart["x"] in state["columns"]
+    plotted = [r for r in state["rows"] if r[state["columns"].index(chart["filter"]["column"])]
+               == chart["filter"]["equals"]]
+    assert chart["filter"]["equals"] == "region" and len(plotted) == 5  # one bar per region
 
 
 def test_analyzer_failure_falls_back_to_the_sql_writer():
@@ -206,6 +210,16 @@ def test_diagnose_answers_are_checked_strictly():
     state = build_graph(llm=llm, run=run_sql, schema=fake_schema).invoke(
         _turn("Why did sales drop last month?"))
     assert state["answer"] == "West revenue fell in November 2026."  # rewritten after rejection
+
+
+def test_chart_for_a_region_question_plots_its_categories():
+    from app.agents.analyzer import diagnose_chart
+    rows = analyze(run_sql, {"time_range": NOV, "compare_to": OCT, "direction": "down",
+                             "focus": {"dimension": "region", "value": "West"}}).rows
+    chart = diagnose_chart(rows, "West")
+    assert chart["filter"]["equals"] == "category (within West)"
+    assert "West" in chart["title"]
+    assert diagnose_chart([], None)["type"] == "table"  # nothing to plot: plain table
 
 
 def _turn(question):
