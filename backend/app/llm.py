@@ -24,6 +24,7 @@ def complete(system: str, messages: list[dict], max_tokens: int = 4000) -> str:
             messages=[{"role": "system", "content": system}, *messages],
             max_tokens=max_tokens,
             api_key=LLM_API_KEY,
+            num_retries=3,  # LiteLLM backs off and retries rate-limit / transient errors
         )
     except Exception as e:  # LiteLLM wraps provider errors in its own exception types
         raise LLMError(f"LLM call failed: {e}") from e
