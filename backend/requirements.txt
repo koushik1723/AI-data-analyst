@@ -8,3 +8,4 @@ uvicorn[standard]
 httpx
 pytest>=8,<9
 sqlglot
+litellm
