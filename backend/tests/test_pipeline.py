@@ -35,7 +35,7 @@ SELECT region, prev, last FROM monthly ORDER BY last - prev
 ```"""
 
 INSIGHT = json.dumps({
-    "answer": "West sales fell 37% in November 2026.",
+    "answer": "West had the biggest sales drop in November 2026.",
     "chart": {"type": "bar", "x": "region", "y": ["prev", "last"], "title": "Sales by region"},
 })
 

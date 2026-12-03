@@ -61,6 +61,7 @@ def explain(
     sql: str,
     columns: list[str],
     rows: list[list],
+    feedback: str | None = None,
 ) -> dict:
     shown = rows[:MAX_ROWS_FOR_LLM]
     content = (
@@ -68,6 +69,8 @@ def explain(
         f"Columns: {json.dumps(columns)}\n"
         f"Rows ({len(shown)} of {len(rows)}):\n{json.dumps(shown, default=str)}"
     )
+    if feedback:
+        content += f"\n\nYour previous answer was rejected: {feedback}"
     parsed = parse_json_reply(llm(INSIGHT_PROMPT, [{"role": "user", "content": content}]))
     if not parsed or not isinstance(parsed.get("answer"), str) or not parsed["answer"].strip():
         return _fallback(rows)

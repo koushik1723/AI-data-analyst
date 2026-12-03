@@ -138,8 +138,9 @@ def test_chat_stream_sends_steps_then_result(client, auth):
         raw = "".join(r.iter_text())
     events = [(b.split("\n")[0].removeprefix("event: "), json.loads(b.split("\n")[1][6:]))
               for b in raw.strip().split("\n\n")]
-    assert [e for e, _ in events] == ["step", "step", "step", "step", "result"]
-    assert [d["node"] for _, d in events[:4]] == ["planner", "sql_writer", "validator", "insight"]
+    assert [e for e, _ in events] == ["step"] * 6 + ["result"]
+    assert [d["node"] for _, d in events[:6]] == [
+        "input_guard", "planner", "sql_writer", "validator", "insight", "output_guard"]
     assert events[-1][1]["answer"] == "There are 5 regions."
 
 

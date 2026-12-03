@@ -20,7 +20,7 @@ from sqlalchemy import text
 
 from app.config import ADMIN_DATABASE_URL
 from app.db import readonly_engine
-from app.graph import build_graph, new_turn
+from app.graph import build_production_graph, new_turn
 from app.llm import LLMError
 from app.ratelimit import rate_limited_user
 from app.security import User, authenticate, create_access_token, current_user
@@ -112,13 +112,14 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     request_id: str
     thread_id: str
-    status: str  # ok | unanswerable | failed
+    status: str  # ok | unanswerable | failed | blocked
     answer: str
     sql: str | None = None
     columns: list[str] = []
     rows: list[list] = []
     chart_spec: dict | None = None
     attempts: int = 0
+    warnings: list[str] = []
 
 
 # ---- dependencies -------------------------------------------------------------
@@ -140,7 +141,7 @@ def get_graph():
     )
     saver = PostgresSaver(_checkpoint_pool)
     saver.setup()  # creates/migrates checkpoint tables (idempotent)
-    return build_graph(checkpointer=saver)
+    return build_production_graph(checkpointer=saver)
 
 
 def _thread(user: User, thread_id: str | None) -> tuple[str, dict]:
@@ -161,6 +162,7 @@ def _to_response(state: dict, request_id: str, thread_id: str) -> ChatResponse:
         rows=state.get("rows") or [],
         chart_spec=state.get("chart"),
         attempts=state.get("attempts", 0),
+        warnings=state.get("warnings") or [],
     )
 
 
@@ -226,6 +228,9 @@ def _sse(event: str, data: dict) -> str:
 
 
 _STEP_LABELS = {
+    "input_guard": "Checking the question",
+    "blocked": "Question blocked by safety checks",
+    "output_guard": "Checking the answer against the data",
     "planner": "Understanding the question",
     "sql_writer": "Writing SQL",
     "validator": "Checking and running the query",

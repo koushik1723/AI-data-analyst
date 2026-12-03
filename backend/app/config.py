@@ -17,3 +17,6 @@ RATE_LIMIT_PER_MINUTE = int(os.environ.get("RATE_LIMIT_PER_MINUTE", "10"))
 
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
 LLM_MODEL = os.environ.get("LLM_MODEL", "groq/openai/gpt-oss-120b")
+
+INPUT_GUARD_MODEL = os.environ.get("INPUT_GUARD_MODEL", "groq/meta-llama/llama-prompt-guard-2-86m")
+INPUT_GUARD_THRESHOLD = float(os.environ.get("INPUT_GUARD_THRESHOLD", "0.5"))
