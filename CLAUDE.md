@@ -1,0 +1,40 @@
+# Project: AI Data Analyst (production-style, multi-agent)
+
+## Goal
+Business users ask questions in plain English ("Which region's sales dropped last month?") and get a correct, safe answer from a database, with the SQL used, a result table and a chart. I'm a fresher with an AI/ML background, building this in 4-5 days to learn agentic AI (multi-agent, guardrails, evals, database, gateways).
+
+## Users
+Non-technical managers, sales/marketing and ops teams. Secondary: data teams, and developers using the MCP plugin.
+
+## Architecture
+React+MUI UI / MCP plugin / eval runner -> FastAPI API gateway (JWT auth, rate limit, request ID, INPUT guardrails)
+-> LangGraph agents: Planner -> SQL agent -> Validator (SELECT-only, blocked columns, runs on read-only DB, max 2 retries) -> Insight agent (explanation + chart spec)
+-> OUTPUT guardrails (mask PII, check answer matches data) -> response streamed via SSE.
+All LLM calls go through LiteLLM gateway (routing, fallbacks, cost). Traces in Langfuse. LangGraph checkpoints in Postgres.
+
+## Stack
+Backend: Python 3.11, FastAPI, LangGraph, Pydantic, SQLAlchemy, Alembic
+DB: Postgres (pgvector image) in Docker; synthetic e-commerce data via Faker (seed.py); read-only role `analyst_ro` for agents
+Frontend: React + Vite + TypeScript + MUI, MUI X DataGrid, Recharts
+Plugin: MCP server (mcp[cli], httpx), a thin adapter over the FastAPI API
+Quality: pytest, ruff, eval suite (50+ questions with known answers, pass thresholds in CI), GitHub Actions
+
+## Repo layout
+backend/ frontend/ mcp_server/ evals/ docs/ docker-compose.yml .env.example
+
+## API (contract first, Swagger at /docs)
+GET /health, POST /v1/chat -> {answer, sql, rows, chart_spec}, GET /v1/tables
+
+## Rules
+- Agents touch data only through the read-only DB user, SELECT only
+- Never commit .env or secrets
+- Small commits, feature branches, tests/evals per feature
+
+## Plan
+Day 1 DB+seed+SQL agent | Day 2 planner/validator/insight in LangGraph | Day 3 gateways+auth | Day 4 guardrails+evals | Day 5 React UI + MCP plugin + README
+
+## Current status
+Repo created on GitHub, cloned in VS Code, creating folder structure. Next: docker-compose Postgres, FastAPI skeleton with Swagger, DB schema + seed.
+
+## How to help me
+I'm learning. Explain each step briefly before the code, keep steps small, and tell me what to run and what I should see.
