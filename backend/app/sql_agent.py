@@ -26,6 +26,9 @@ tables and columns below. Return it in a single ```sql code block, with no other
 Rules:
 - Use only the listed tables and columns; never select personal data such as emails.
 - Name columns explicitly (no SELECT * on base tables) and give computed columns clear aliases.
+- Return the numbers that support the answer, not just labels: for comparisons, include
+  each period's value and the change (absolute and percent), for all relevant groups,
+  ordered so the answer comes first.
 - Round money to 2 decimals.
 - Relative dates ("last month", "this year") are relative to the date given with the question;
   "last month" means the previous full calendar month.

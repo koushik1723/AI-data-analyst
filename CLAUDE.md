@@ -34,7 +34,7 @@ GET /health, POST /v1/chat -> {answer, sql, rows, chart_spec}, GET /v1/tables
 Day 1 DB+seed+SQL agent | Day 2 planner/validator/insight in LangGraph | Day 3 gateways+auth | Day 4 guardrails+evals | Day 5 React UI + MCP plugin + README
 
 ## Current status
-Repo created on GitHub, cloned in VS Code, creating folder structure. Next: docker-compose Postgres, FastAPI skeleton with Swagger, DB schema + seed.
+Day 1 done: Postgres in Docker, schema + seed (West sales drop planted last month), analyst_ro role, FastAPI /health + /v1/tables, SQL validator (sqlglot), SQL agent with retry loop (backend/ask.py CLI). LLM: Groq via LiteLLM, model groq/openai/gpt-oss-120b (set in .env). Python 3.10 venv in backend/.venv (3.11 not installed). Next: Day 2 LangGraph pipeline (planner -> SQL agent -> validator -> insight agent).
 
 ## How to help me
 I'm learning. Explain each step briefly before the code, keep steps small, and tell me what to run and what I should see.

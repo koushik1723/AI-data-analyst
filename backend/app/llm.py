@@ -13,7 +13,7 @@ def complete(system: str, messages: list[dict], max_tokens: int = 4000) -> str:
     """Send a chat to the configured model and return the reply text.
 
     LLM_MODEL is a LiteLLM model string "<provider>/<model>", e.g.
-    "groq/llama-3.3-70b-versatile" or "anthropic/claude-opus-5-5", so switching
+    "groq/openai/gpt-oss-120b" or "anthropic/claude-opus-5-5", so switching
     provider is a .env change only.
     """
     if not LLM_API_KEY:
